@@ -12,7 +12,7 @@ export class AssessmentTaskStack extends cdk.Stack {
 
     const usersTable = new dynamodb.Table(this, "users-db", {
       tableName: "users-db",
-      partitionKey: { name: "id", type: dynamodb.AttributeType.STRING },
+      partitionKey: { name: "userId", type: dynamodb.AttributeType.STRING },
       removalPolicy: cdk.RemovalPolicy.DESTROY,
     });
 

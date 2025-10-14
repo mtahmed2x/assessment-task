@@ -24,7 +24,7 @@ const createUser = async (input: CreateUserInput): Promise<User> => {
   }
 
   const newUser: User = {
-    id: ulid(),
+    userId: ulid(),
     createdAt: new Date().toISOString(),
     status: UserStatus.Active,
     ...input,
@@ -44,7 +44,7 @@ const createUser = async (input: CreateUserInput): Promise<User> => {
       throw new Error("A user with this email already exists.");
     }
     console.error("Failed to create user:", error);
-    throw new Error("Could not create user.");
+    throw new Error("Could not create user: " + error.message);
   }
 };
 
