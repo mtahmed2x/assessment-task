@@ -7,7 +7,7 @@ export const UserStatus = {
 export type UserStatus = (typeof UserStatus)[keyof typeof UserStatus];
 
 export interface User {
-  userId: string;
+  id: string;
   name: string;
   email: string;
   status: UserStatus;

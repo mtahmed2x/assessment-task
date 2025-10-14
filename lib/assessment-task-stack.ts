@@ -45,8 +45,8 @@ export class AssessmentTaskStack extends cdk.Stack {
       "MainLambdaResolver",
       {
         runtime: lambda.Runtime.NODEJS_20_X,
-        handler: "main.handler",
-        entry: path.join(__dirname, "../../src/main.ts"),
+        handler: "handler",
+        entry: path.join(__dirname, "../src/main.ts"),
         memorySize: 1024,
         timeout: cdk.Duration.seconds(10),
         environment: {
@@ -74,6 +74,14 @@ export class AssessmentTaskStack extends cdk.Stack {
     lambdaDataSource.createResolver("CreateUserResolver", {
       typeName: "Mutation",
       fieldName: "createUser",
+    });
+
+    new cdk.CfnOutput(this, "GraphQLAPIURL", {
+      value: api.graphqlUrl,
+    });
+
+    new cdk.CfnOutput(this, "GraphQLAPIKey", {
+      value: api.apiKey || "",
     });
   }
 }

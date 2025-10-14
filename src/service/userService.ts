@@ -16,7 +16,7 @@ import {
 
 const client = new DynamoDBClient({});
 const docClient = DynamoDBDocumentClient.from(client);
-const tableName = "users-db";
+const tableName = process.env.USERS_TABLE_NAME;
 
 const createUser = async (input: CreateUserInput): Promise<User> => {
   if (!input.name || !input.email) {
@@ -24,7 +24,7 @@ const createUser = async (input: CreateUserInput): Promise<User> => {
   }
 
   const newUser: User = {
-    userId: ulid(),
+    id: ulid(),
     createdAt: new Date().toISOString(),
     status: UserStatus.Active,
     ...input,

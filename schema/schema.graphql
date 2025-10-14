@@ -1,5 +1,5 @@
 type User {
-  userId: ID!
+  id: ID!
   name: String!
   email: String!
   status: UserStatus!
