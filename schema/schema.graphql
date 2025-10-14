@@ -1,0 +1,39 @@
+type User {
+  userId: ID!
+  name: String!
+  email: String!
+  status: UserStatus!
+  createdAt: AWSDateTime!
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+input CreateUserInput {
+  name: String!
+  email: String!
+  status: UserStatus
+}
+
+type GetUsersResponse {
+  users: [User!]!
+  nextToken: String
+}
+
+type Query {
+  getUsers(
+    search: String
+    status: UserStatus
+    dateFrom: AWSDate
+    dateTo: AWSDate
+    limit: Int
+    nextToken: String
+  ): GetUsersResponse!
+}
+
+type Mutation {
+  createUser(input: CreateUserInput!): User!
+}
