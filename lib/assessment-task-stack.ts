@@ -11,7 +11,7 @@ export class AssessmentTaskStack extends cdk.Stack {
     super(scope, id, props);
 
     const usersTable = new dynamodb.Table(this, "users-db", {
-      tableName: "graphql-users-db",
+      tableName: "users-db",
       partitionKey: { name: "id", type: dynamodb.AttributeType.STRING },
       removalPolicy: cdk.RemovalPolicy.DESTROY,
     });
