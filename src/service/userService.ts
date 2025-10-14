@@ -9,9 +9,9 @@ import {
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import {
   DynamoDBDocumentClient,
-  PutCommand,
   QueryCommand,
   ScanCommand,
+  TransactWriteCommand,
 } from "@aws-sdk/lib-dynamodb";
 
 const client = new DynamoDBClient({});
@@ -23,27 +23,49 @@ const createUser = async (input: CreateUserInput): Promise<User> => {
     throw new Error("Name and email are required");
   }
 
+  const newId = ulid();
+  const userEmail = input.email.toLowerCase();
+
   const newUser: User = {
-    userId: ulid(),
+    userId: newId,
     createdAt: new Date().toISOString(),
     status: UserStatus.Active,
-    ...input,
+    name: input.name,
+    email: userEmail,
   };
 
-  const command = new PutCommand({
-    TableName: tableName,
-    Item: newUser,
-    ConditionExpression: "attribute_not_exists(email)",
+  const command = new TransactWriteCommand({
+    TransactItems: [
+      {
+        Put: {
+          TableName: tableName,
+          Item: newUser,
+        },
+      },
+      {
+        Put: {
+          TableName: tableName,
+          Item: {
+            userId: `EMAIL#${userEmail}`,
+            ownerId: newId,
+          },
+          ConditionExpression: "attribute_not_exists(userId)",
+        },
+      },
+    ],
   });
 
   try {
     await docClient.send(command);
     return newUser;
   } catch (error: any) {
-    if (error.name === "ConditionalCheckFailedException") {
+    if (
+      error.name === "TransactionCanceledException" &&
+      error.message.includes("ConditionalCheckFailed")
+    ) {
       throw new Error("A user with this email already exists.");
     }
-    console.error("Failed to create user:", error);
+    console.error("Failed to create user transaction:", error);
     throw new Error("Could not create user: " + error.message);
   }
 };
@@ -62,8 +84,12 @@ const queryByStatus = async (args: GetUsersArgs): Promise<GetUsersResponse> => {
   let keyConditionExpression = "#status = :status";
   const expressionAttributeNames: Record<string, string> = {
     "#status": "status",
+    "#userId": "userId",
   };
-  const expressionAttributeValues: Record<string, any> = { ":status": status };
+  const expressionAttributeValues: Record<string, any> = {
+    ":status": status,
+    ":emailPrefix": "EMAIL#",
+  };
 
   if (dateFrom && dateTo) {
     keyConditionExpression += " AND #createdAt BETWEEN :dateFrom AND :dateTo";
@@ -72,23 +98,21 @@ const queryByStatus = async (args: GetUsersArgs): Promise<GetUsersResponse> => {
     expressionAttributeValues[":dateTo"] = dateTo;
   }
 
-  const filterExpressions = [];
+  const filterExpressions = ["NOT begins_with(#userId, :emailPrefix)"];
   if (search) {
     filterExpressions.push(
-      "(contains(#name, :search) OR contains(#email, :search))"
+      "(contains(#search_name, :search) OR contains(#email, :search))"
     );
-    expressionAttributeNames["#name"] = "name";
+    expressionAttributeNames["#search_name"] = "search_name";
     expressionAttributeNames["#email"] = "email";
-    expressionAttributeValues[":search"] = search;
+    expressionAttributeValues[":search"] = search.toLowerCase();
   }
 
   const command = new QueryCommand({
     TableName: tableName,
     IndexName: "status-createdAt-index",
     KeyConditionExpression: keyConditionExpression,
-    FilterExpression: filterExpressions.length
-      ? filterExpressions.join(" AND ")
-      : undefined,
+    FilterExpression: filterExpressions.join(" AND "),
     ExpressionAttributeNames: expressionAttributeNames,
     ExpressionAttributeValues: expressionAttributeValues,
     Limit: limit,
@@ -111,17 +135,21 @@ const queryByStatus = async (args: GetUsersArgs): Promise<GetUsersResponse> => {
 const scanAllUsers = async (args: GetUsersArgs): Promise<GetUsersResponse> => {
   const { search, dateFrom, dateTo, limit = 10, nextToken } = args;
 
-  const filterExpressions = [];
-  const expressionAttributeNames: Record<string, string> = {};
-  const expressionAttributeValues: Record<string, any> = {};
+  const filterExpressions = ["NOT begins_with(#userId, :emailPrefix)"];
+  const expressionAttributeNames: Record<string, string> = {
+    "#userId": "userId",
+  };
+  const expressionAttributeValues: Record<string, any> = {
+    ":emailPrefix": "EMAIL#",
+  };
 
   if (search) {
     filterExpressions.push(
-      "(contains(#name, :search) OR contains(#email, :search))"
+      "(contains(#search_name, :search) OR contains(#email, :search))"
     );
-    expressionAttributeNames["#name"] = "name";
+    expressionAttributeNames["#search_name"] = "search_name";
     expressionAttributeNames["#email"] = "email";
-    expressionAttributeValues[":search"] = search;
+    expressionAttributeValues[":search"] = search.toLowerCase();
   }
 
   if (dateFrom && dateTo) {
@@ -133,15 +161,9 @@ const scanAllUsers = async (args: GetUsersArgs): Promise<GetUsersResponse> => {
 
   const command = new ScanCommand({
     TableName: tableName,
-    FilterExpression: filterExpressions.length
-      ? filterExpressions.join(" AND ")
-      : undefined,
-    ExpressionAttributeNames: Object.keys(expressionAttributeNames).length
-      ? expressionAttributeNames
-      : undefined,
-    ExpressionAttributeValues: Object.keys(expressionAttributeValues).length
-      ? expressionAttributeValues
-      : undefined,
+    FilterExpression: filterExpressions.join(" AND "),
+    ExpressionAttributeNames: expressionAttributeNames,
+    ExpressionAttributeValues: expressionAttributeValues,
     Limit: limit,
     ExclusiveStartKey: nextToken
       ? JSON.parse(Buffer.from(nextToken, "base64").toString("utf8"))
