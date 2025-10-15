@@ -71,8 +71,15 @@ const createUser = async (input: CreateUserInput): Promise<User> => {
 };
 
 const getUsers = async (args: GetUsersArgs): Promise<GetUsersResponse> => {
-  const { status, search, dateFrom, dateTo, limit = 5 } = args;
-  let { nextToken } = args;
+  const { status, search, limit = 5 } = args;
+  let { nextToken, dateFrom, dateTo } = args;
+
+  if (dateFrom) {
+    dateFrom = `${dateFrom}T00:00:00.000Z`;
+  }
+  if (dateTo) {
+    dateTo = `${dateTo}T23:59:59.999Z`;
+  }
 
   const collectedUsers: User[] = [];
   let lastEvaluatedKey: Record<string, any> | undefined = nextToken
