@@ -71,111 +71,101 @@ const createUser = async (input: CreateUserInput): Promise<User> => {
 };
 
 const getUsers = async (args: GetUsersArgs): Promise<GetUsersResponse> => {
-  if (args.status) {
-    return queryByStatus(args);
-  } else {
-    return scanAllUsers(args);
+  const { status, search, dateFrom, dateTo, limit = 5 } = args;
+  let { nextToken } = args;
+
+  const collectedUsers: User[] = [];
+  let lastEvaluatedKey: Record<string, any> | undefined = nextToken
+    ? JSON.parse(Buffer.from(nextToken, "base64").toString("utf8"))
+    : undefined;
+
+  const MAX_LOOPS = 10; // Safety break to prevent Lambda timeouts
+  let loopCount = 0;
+
+  // Keep fetching until we have enough users or run out of data
+  while (collectedUsers.length < limit && loopCount < MAX_LOOPS) {
+    loopCount++;
+    const remainingLimit = limit - collectedUsers.length;
+
+    const expressionAttributeNames: Record<string, string> = {
+      "#userId": "userId",
+    };
+    const expressionAttributeValues: Record<string, any> = {
+      ":emailPrefix": "EMAIL#",
+    };
+    const filterExpressions = ["NOT begins_with(#userId, :emailPrefix)"];
+
+    // Common search and date filters
+    if (search) {
+      filterExpressions.push(
+        "(contains(#name_search, :search) OR contains(#email, :search))"
+      );
+      expressionAttributeNames["#name_search"] = "name"; // Use a different alias if 'name' is a reserved word
+      expressionAttributeNames["#email"] = "email";
+      expressionAttributeValues[":search"] = search.toLowerCase();
+    }
+
+    let command: QueryCommand | ScanCommand;
+
+    // --- Logic for choosing Query vs Scan ---
+    if (status) {
+      let keyConditionExpression = "#status = :status";
+      expressionAttributeNames["#status"] = "status";
+      expressionAttributeValues[":status"] = status;
+
+      if (dateFrom && dateTo) {
+        keyConditionExpression +=
+          " AND #createdAt BETWEEN :dateFrom AND :dateTo";
+        expressionAttributeNames["#createdAt"] = "createdAt";
+        expressionAttributeValues[":dateFrom"] = dateFrom;
+        expressionAttributeValues[":dateTo"] = dateTo;
+      }
+
+      command = new QueryCommand({
+        TableName: tableName,
+        IndexName: "status-createdAt-index",
+        KeyConditionExpression: keyConditionExpression,
+        FilterExpression: filterExpressions.join(" AND "),
+        ExpressionAttributeNames: expressionAttributeNames,
+        ExpressionAttributeValues: expressionAttributeValues,
+        Limit: remainingLimit,
+        ExclusiveStartKey: lastEvaluatedKey,
+        ScanIndexForward: false,
+      });
+    } else {
+      if (dateFrom && dateTo) {
+        filterExpressions.push("#createdAt BETWEEN :dateFrom AND :dateTo");
+        expressionAttributeNames["#createdAt"] = "createdAt";
+        expressionAttributeValues[":dateFrom"] = dateFrom;
+        expressionAttributeValues[":dateTo"] = dateTo;
+      }
+      command = new ScanCommand({
+        TableName: tableName,
+        FilterExpression: filterExpressions.join(" AND "),
+        ExpressionAttributeNames: expressionAttributeNames,
+        ExpressionAttributeValues: expressionAttributeValues,
+        Limit: remainingLimit,
+        ExclusiveStartKey: lastEvaluatedKey,
+      });
+    }
+
+    const { Items, LastEvaluatedKey } = await docClient.send(command);
+
+    if (Items) {
+      collectedUsers.push(...(Items as User[]));
+    }
+
+    lastEvaluatedKey = LastEvaluatedKey;
+
+    if (!LastEvaluatedKey) {
+      break;
+    }
   }
-};
-
-const queryByStatus = async (args: GetUsersArgs): Promise<GetUsersResponse> => {
-  const { status, search, dateFrom, dateTo, limit = 10, nextToken } = args;
-
-  let keyConditionExpression = "#status = :status";
-  const expressionAttributeNames: Record<string, string> = {
-    "#status": "status",
-    "#userId": "userId",
-  };
-  const expressionAttributeValues: Record<string, any> = {
-    ":status": status,
-    ":emailPrefix": "EMAIL#",
-  };
-
-  if (dateFrom && dateTo) {
-    keyConditionExpression += " AND #createdAt BETWEEN :dateFrom AND :dateTo";
-    expressionAttributeNames["#createdAt"] = "createdAt";
-    expressionAttributeValues[":dateFrom"] = dateFrom;
-    expressionAttributeValues[":dateTo"] = dateTo;
-  }
-
-  const filterExpressions = ["NOT begins_with(#userId, :emailPrefix)"];
-  if (search) {
-    filterExpressions.push(
-      "(contains(#search_name, :search) OR contains(#email, :search))"
-    );
-    expressionAttributeNames["#search_name"] = "search_name";
-    expressionAttributeNames["#email"] = "email";
-    expressionAttributeValues[":search"] = search.toLowerCase();
-  }
-
-  const command = new QueryCommand({
-    TableName: tableName,
-    IndexName: "status-createdAt-index",
-    KeyConditionExpression: keyConditionExpression,
-    FilterExpression: filterExpressions.join(" AND "),
-    ExpressionAttributeNames: expressionAttributeNames,
-    ExpressionAttributeValues: expressionAttributeValues,
-    Limit: limit,
-    ExclusiveStartKey: nextToken
-      ? JSON.parse(Buffer.from(nextToken, "base64").toString("utf8"))
-      : undefined,
-    ScanIndexForward: false,
-  });
-
-  const { Items, LastEvaluatedKey } = await docClient.send(command);
 
   return {
-    users: (Items as User[]) || [],
-    nextToken: LastEvaluatedKey
-      ? Buffer.from(JSON.stringify(LastEvaluatedKey)).toString("base64")
-      : null,
-  };
-};
-
-const scanAllUsers = async (args: GetUsersArgs): Promise<GetUsersResponse> => {
-  const { search, dateFrom, dateTo, limit = 10, nextToken } = args;
-
-  const filterExpressions = ["NOT begins_with(#userId, :emailPrefix)"];
-  const expressionAttributeNames: Record<string, string> = {
-    "#userId": "userId",
-  };
-  const expressionAttributeValues: Record<string, any> = {
-    ":emailPrefix": "EMAIL#",
-  };
-
-  if (search) {
-    filterExpressions.push(
-      "(contains(#search_name, :search) OR contains(#email, :search))"
-    );
-    expressionAttributeNames["#search_name"] = "search_name";
-    expressionAttributeNames["#email"] = "email";
-    expressionAttributeValues[":search"] = search.toLowerCase();
-  }
-
-  if (dateFrom && dateTo) {
-    filterExpressions.push("#createdAt BETWEEN :dateFrom AND :dateTo");
-    expressionAttributeNames["#createdAt"] = "createdAt";
-    expressionAttributeValues[":dateFrom"] = dateFrom;
-    expressionAttributeValues[":dateTo"] = dateTo;
-  }
-
-  const command = new ScanCommand({
-    TableName: tableName,
-    FilterExpression: filterExpressions.join(" AND "),
-    ExpressionAttributeNames: expressionAttributeNames,
-    ExpressionAttributeValues: expressionAttributeValues,
-    Limit: limit,
-    ExclusiveStartKey: nextToken
-      ? JSON.parse(Buffer.from(nextToken, "base64").toString("utf8"))
-      : undefined,
-  });
-
-  const { Items, LastEvaluatedKey } = await docClient.send(command);
-
-  return {
-    users: (Items as User[]) || [],
-    nextToken: LastEvaluatedKey
-      ? Buffer.from(JSON.stringify(LastEvaluatedKey)).toString("base64")
+    users: collectedUsers,
+    nextToken: lastEvaluatedKey
+      ? Buffer.from(JSON.stringify(lastEvaluatedKey)).toString("base64")
       : null,
   };
 };
