@@ -29,7 +29,7 @@ const createUser = async (input: CreateUserInput): Promise<User> => {
   const newUser: User = {
     userId: newId,
     createdAt: new Date().toISOString(),
-    status: UserStatus.Active,
+    status: input.status || UserStatus.Active,
     name: input.name,
     email: userEmail,
   };

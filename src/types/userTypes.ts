@@ -17,6 +17,7 @@ export interface User {
 export interface CreateUserInput {
   name: string;
   email: string;
+  status?: UserStatus;
 }
 
 export interface GetUsersArgs {
